@@ -5,7 +5,10 @@ type RouteModuleComponent = ComponentType<Record<string, never>>
 export interface LazyRoute {
 	/** Renders the loaded component, synchronously once the module has loaded. */
 	component: RouteModuleComponent
-	/** Starts loading the module. Calls share one request; a failed one is retried by the next call, and by the next render. */
+	/**
+	 * Starts loading the module. Calls share one request; a failed one is retried by the next call, and by the next render
+	 * unless a render already waited on it.
+	 */
 	preload: () => Promise<RouteModuleComponent>
 }
 
@@ -16,8 +19,11 @@ export interface LazyRoute {
  * loaded, and the browser resolves that a task later. React then commits the Suspense fallback and
  * holds the page back ~300 ms before revealing it. Once loaded, this component renders without suspending.
  *
- * A preload that failed is not kept: the next render downloads the module again. A request a render waited on
+ * A preload that failed is not kept: the next render calls `load` again. A request a render waited on
  * keeps `React.lazy`'s behaviour: its failure reaches the error boundary, and only a later `preload` asks again.
+ *
+ * Whether calling `load` again downloads the module is up to the browser. Firefox fetches it again. Chrome remembers
+ * the failed `import()` of a URL and rejects the next one without a request, so there only a page reload recovers.
  */
 export function lazyRoute(load: () => Promise<{ default: RouteModuleComponent }>): LazyRoute {
 	let loaded: RouteModuleComponent | null = null
