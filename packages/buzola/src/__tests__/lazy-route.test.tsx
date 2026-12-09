@@ -81,6 +81,31 @@ describe('lazyRoute', () => {
 		expect(load).toHaveBeenCalledTimes(1)
 	})
 
+	it('a preload that failed is downloaded again by the next render, which then renders the route', async () => {
+		const load = mock(() => Promise.reject(new Error('network dropped')))
+		const route = lazyRoute(load)
+		await route.preload().catch(() => {})
+		load.mockImplementation(loadAfterATask)
+
+		const { container } = await renderRoute(route.component)
+		await act(() => new Promise(resolve => setTimeout(resolve, 0)))
+
+		expect(container.textContent).toBe('About')
+		expect(load).toHaveBeenCalledTimes(2)
+	})
+
+	it('a render after a failed preload whose own download fails too shows the error, asking once', async () => {
+		const load = mock(() => Promise.reject(new Error('network dropped')))
+		const route = lazyRoute(load)
+		await route.preload().catch(() => {})
+
+		const { container } = await renderRoute(route.component)
+		await act(() => new Promise(resolve => setTimeout(resolve, 0)))
+
+		expect(container.textContent).toBe('Failed: network dropped')
+		expect(load).toHaveBeenCalledTimes(2)
+	})
+
 	it('a failed load reaches the error boundary without asking again, and the next preload asks again', async () => {
 		const load = mock(() => Promise.reject(new Error('chunk missing')))
 		const route = lazyRoute(load)
