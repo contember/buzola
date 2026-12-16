@@ -223,6 +223,28 @@ describe('PageLoaderState', () => {
 			expect(instruction).toEqual({ action: 'suspend', promise: rejectedPromise })
 		})
 
+		it('after commitBackgroundError of a refetch on Back while the load in between was pending, suspends', () => {
+			for (
+				const [first, second] of [['http://localhost/list?q=a', 'http://localhost/list?q=b'], ['http://localhost/items/1', 'http://localhost/items/2']]
+			) {
+				const cache = new LoaderCache(10)
+				const state = createState()
+				resolveCtx(state, { url: first, cacheKey: `${first}:0`, loaderCache: cache })
+				state.commitResult('data-first')
+				// The load in between never commits before the user goes Back
+				resolveCtx(state, { url: second, cacheKey: `${second}:0`, loaderCache: cache, load: () => new Promise(() => {}) })
+
+				const error = new Error('load failed')
+				const rejectedPromise = Promise.reject(error)
+				rejectedPromise.catch(() => {}) // prevent unhandled rejection
+				resolveCtx(state, { url: first, cacheKey: `${first}:1`, loaderCache: cache, load: () => rejectedPromise })
+				state.commitBackgroundError(error)
+
+				const instruction = resolveCtx(state, { url: first, cacheKey: `${first}:1`, loaderCache: cache })
+				expect(instruction).toEqual({ action: 'suspend', promise: rejectedPromise })
+			}
+		})
+
 		it('after commitBackgroundError of a changed query, suspends on the rejected promise', () => {
 			const state = createState()
 			resolveCtx(state, { url: 'http://localhost/list?q=a', cacheKey: 'a:0' })

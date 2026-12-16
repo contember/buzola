@@ -160,6 +160,8 @@ export class PageLoaderState {
 
 	private handleUrlChange(currentUrlHref: string, loaderCache: LoaderCache | undefined): void {
 		if (this.activeUrlHref !== null && this.activeUrlHref !== currentUrlHref) {
+			// Whatever is held next, this visit has not loaded it yet
+			this.loadedUrlHref = null
 			// URL changed: save the held data to stale cache under the href it was loaded for
 			if (loaderCache && this.hasResolved && this.activeResolvedData !== undefined && this.resolvedUrlHref) {
 				this.saveToStaleCache(loaderCache, this.resolvedUrlHref, this.activeResolvedData)
