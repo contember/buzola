@@ -4,7 +4,7 @@ import { isSamePath } from './utils.js'
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export type LoaderInstruction =
-	| { action: 'render'; data: unknown; isLoading: boolean }
+	| { action: 'render'; data: unknown; isLoading: boolean; reloadError: unknown }
 	| { action: 'suspend'; promise: Promise<unknown> }
 
 export interface LoaderResolveContext {
@@ -21,7 +21,7 @@ export interface LoaderResolveContext {
 	 * Caller is responsible for calling commitBackgroundResult/commitBackgroundError
 	 * and triggering a React re-render.
 	 */
-	onBackgroundSettled: (outcome: { ok: true; result: unknown } | { ok: false }) => void
+	onBackgroundSettled: (outcome: { ok: true; result: unknown } | { ok: false; error: unknown }) => void
 }
 
 // ─── State machine ──────────────────────────────────────────────────────────
@@ -47,6 +47,8 @@ export class PageLoaderState {
 	private resolvedUrlHref: string | null = null
 	private hasResolved = false
 	private pendingBackgroundKey: string | null = null
+	/** Error of the latest failed reload of the held data's own URL; undefined once a reload succeeds or starts. */
+	private reloadError: unknown = undefined
 	private readonly id: number
 
 	constructor() {
@@ -65,10 +67,10 @@ export class PageLoaderState {
 		// ─── Same cache key: return current state ─────
 		if (this.activeCacheKey === cacheKey) {
 			if (this.pendingBackgroundKey === cacheKey) {
-				return { action: 'render', data: this.activeResolvedData, isLoading: true }
+				return { action: 'render', data: this.activeResolvedData, isLoading: true, reloadError: undefined }
 			}
 			if (this.hasResolved) {
-				return { action: 'render', data: this.activeResolvedData, isLoading: false }
+				return { action: 'render', data: this.activeResolvedData, isLoading: false, reloadError: this.reloadError }
 			}
 			return { action: 'suspend', promise: this.activePromise! }
 		}
@@ -79,6 +81,7 @@ export class PageLoaderState {
 			this.activeCacheKey = cacheKey
 			this.activePromise = promise
 			this.pendingBackgroundKey = cacheKey
+			this.reloadError = undefined
 
 			promise.then(
 				(result) => {
@@ -86,14 +89,14 @@ export class PageLoaderState {
 						onBackgroundSettled({ ok: true, result })
 					}
 				},
-				() => {
+				(error: unknown) => {
 					if (this.activeCacheKey === cacheKey) {
-						onBackgroundSettled({ ok: false })
+						onBackgroundSettled({ ok: false, error })
 					}
 				},
 			)
 
-			return { action: 'render', data: this.activeResolvedData, isLoading: true }
+			return { action: 'render', data: this.activeResolvedData, isLoading: true, reloadError: undefined }
 		}
 
 		// ─── No stale data → first load, suspend ─────
@@ -117,10 +120,18 @@ export class PageLoaderState {
 		this.pendingBackgroundKey = null
 	}
 
-	/** Mark background load as failed: next render will suspend with rejected promise */
-	commitBackgroundError(): void {
-		this.hasResolved = false
+	/**
+	 * Mark background load as failed. A reload of the URL the held data was loaded for keeps that data
+	 * and exposes the error; a load for another URL (changed query) suspends on the rejected promise,
+	 * so the error boundary shows instead of data that does not match the URL.
+	 */
+	commitBackgroundError(error: unknown): void {
 		this.pendingBackgroundKey = null
+		if (this.resolvedUrlHref !== null && this.resolvedUrlHref === this.activeUrlHref) {
+			this.reloadError = error
+		} else {
+			this.hasResolved = false
+		}
 	}
 
 	/** Save state to stale cache and reset (called on unmount) */
@@ -135,6 +146,7 @@ export class PageLoaderState {
 		this.resolvedUrlHref = null
 		this.hasResolved = false
 		this.pendingBackgroundKey = null
+		this.reloadError = undefined
 	}
 
 	// ─── Private ────────────────────────────────────────────────────────────
@@ -160,6 +172,7 @@ export class PageLoaderState {
 			// Same path, only search/hash changed (filters, sorting, pagination, search):
 			// keep the data as stale so resolve() serves it while the new query loads.
 			this.pendingBackgroundKey = null
+			this.reloadError = undefined
 		} else if (this.activeUrlHref === null && loaderCache) {
 			// Remount: try to restore from stale cache
 			const cached = this.restoreFromStaleCache(loaderCache, currentUrlHref)
