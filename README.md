@@ -170,8 +170,10 @@ createPage()
   .loader(async ({ params, redirect }) => { ... })  // Add async data loader (chainable)
   .route('/custom/:id')                              // Override URL pattern
   .catch(({ error, retry }) => <ErrorUI />)          // Error boundary
-  .render(({ params, data, invalidate, isLoading }) => <Page />)
+  .render(({ params, data, invalidate, isLoading, reloadError }) => <Page />)
 ```
+
+**Reloads:** `invalidate()` (or `useInvalidate()`, or navigating to the current URL) reloads the data in the background: the page keeps rendering the current `data` with `isLoading: true`. When that reload fails, the page keeps the data and gets the error as `reloadError` (undefined again once the next reload starts); a failed first load, a failed load for a changed URL, and a failed refetch of data restored from the loader cache (Back to a cached page) reach `.catch()`, since the page did not load that data for this visit.
 
 **Parameter types:** `'string'`, `'number'`, `'uuid'`, optional variants (`'?string'`), arrays (`'string[]'`), or any [Standard Schema](https://github.com/standard-schema/standard-schema) object.
 

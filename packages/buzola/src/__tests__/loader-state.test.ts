@@ -15,7 +15,7 @@ function resolveCtx(
 		cacheKey?: string
 		load?: () => Promise<unknown>
 		loaderCache?: LoaderCache
-		onBackgroundSettled?: (outcome: { ok: true; result: unknown } | { ok: false }) => void
+		onBackgroundSettled?: (outcome: { ok: true; result: unknown } | { ok: false; error: unknown }) => void
 	} = {},
 ) {
 	return state.resolve({
@@ -121,20 +121,21 @@ describe('PageLoaderState', () => {
 			expect(settled).toHaveBeenCalledWith({ ok: true, result: 'fresh' })
 		})
 
-		it('calls onBackgroundSettled with ok:false on error', async () => {
+		it('calls onBackgroundSettled with ok:false and the error on error', async () => {
 			const state = createState()
 			resolveCtx(state, { cacheKey: 'k:0' })
 			state.commitResult('stale')
 
 			const settled = mock(() => {})
+			const error = new Error('fail')
 			resolveCtx(state, {
 				cacheKey: 'k:1',
-				load: () => Promise.reject(new Error('fail')),
+				load: () => Promise.reject(error),
 				onBackgroundSettled: settled,
 			})
 
 			await Promise.resolve() // flush microtask
-			expect(settled).toHaveBeenCalledWith({ ok: false })
+			expect(settled).toHaveBeenCalledWith({ ok: false, error })
 		})
 
 		it('does not call onBackgroundSettled if cacheKey changed (stale callback)', async () => {
@@ -175,7 +176,7 @@ describe('PageLoaderState', () => {
 			expect(instruction).toEqual({ action: 'render', data: 'fresh', isLoading: false })
 		})
 
-		it('after commitBackgroundError, returns suspend with rejected promise', async () => {
+		it('after commitBackgroundError of a same-URL reload, keeps the data and exposes the error', () => {
 			const state = createState()
 			resolveCtx(state, { cacheKey: 'k:0' })
 			state.commitResult('stale')
@@ -185,10 +186,79 @@ describe('PageLoaderState', () => {
 			rejectedPromise.catch(() => {}) // prevent unhandled rejection
 
 			resolveCtx(state, { cacheKey: 'k:1', load: () => rejectedPromise })
-			state.commitBackgroundError()
+			state.commitBackgroundError(error)
 
 			const instruction = resolveCtx(state, { cacheKey: 'k:1' })
-			expect(instruction.action).toBe('suspend')
+			expect(instruction).toEqual({ action: 'render', data: 'stale', isLoading: false, reloadError: error })
+		})
+
+		it('clears the reload error once the next reload starts', () => {
+			const state = createState()
+			resolveCtx(state, { cacheKey: 'k:0' })
+			state.commitResult('stale')
+			resolveCtx(state, { cacheKey: 'k:1' })
+			state.commitBackgroundError(new Error('load failed'))
+
+			const instruction = resolveCtx(state, { cacheKey: 'k:2', load: () => new Promise(() => {}) })
+			expect(instruction).toEqual({ action: 'render', data: 'stale', isLoading: true, reloadError: undefined })
+		})
+
+		it('after commitBackgroundError of a refetch of stale-cache data, suspends on the rejected promise', () => {
+			const cache = new LoaderCache(10)
+			const state = createState()
+			resolveCtx(state, { url: 'http://localhost/a', cacheKey: 'a:0', loaderCache: cache })
+			state.commitResult('data-a')
+			resolveCtx(state, { url: 'http://localhost/b', cacheKey: 'b:0', loaderCache: cache })
+			state.commitResult('data-b')
+
+			const error = new Error('load failed')
+			const rejectedPromise = Promise.reject(error)
+			rejectedPromise.catch(() => {}) // prevent unhandled rejection
+
+			// Back to A: its data comes from the stale cache, so the page never loaded it for this visit
+			resolveCtx(state, { url: 'http://localhost/a', cacheKey: 'a:1', loaderCache: cache, load: () => rejectedPromise })
+			state.commitBackgroundError(error)
+
+			const instruction = resolveCtx(state, { url: 'http://localhost/a', cacheKey: 'a:1', loaderCache: cache })
+			expect(instruction).toEqual({ action: 'suspend', promise: rejectedPromise })
+		})
+
+		it('after commitBackgroundError of a refetch on Back while the load in between was pending, suspends', () => {
+			for (
+				const [first, second] of [['http://localhost/list?q=a', 'http://localhost/list?q=b'], ['http://localhost/items/1', 'http://localhost/items/2']]
+			) {
+				const cache = new LoaderCache(10)
+				const state = createState()
+				resolveCtx(state, { url: first, cacheKey: `${first}:0`, loaderCache: cache })
+				state.commitResult('data-first')
+				// The load in between never commits before the user goes Back
+				resolveCtx(state, { url: second, cacheKey: `${second}:0`, loaderCache: cache, load: () => new Promise(() => {}) })
+
+				const error = new Error('load failed')
+				const rejectedPromise = Promise.reject(error)
+				rejectedPromise.catch(() => {}) // prevent unhandled rejection
+				resolveCtx(state, { url: first, cacheKey: `${first}:1`, loaderCache: cache, load: () => rejectedPromise })
+				state.commitBackgroundError(error)
+
+				const instruction = resolveCtx(state, { url: first, cacheKey: `${first}:1`, loaderCache: cache })
+				expect(instruction).toEqual({ action: 'suspend', promise: rejectedPromise })
+			}
+		})
+
+		it('after commitBackgroundError of a changed query, suspends on the rejected promise', () => {
+			const state = createState()
+			resolveCtx(state, { url: 'http://localhost/list?q=a', cacheKey: 'a:0' })
+			state.commitResult('data-a')
+
+			const error = new Error('load failed')
+			const rejectedPromise = Promise.reject(error)
+			rejectedPromise.catch(() => {}) // prevent unhandled rejection
+
+			resolveCtx(state, { url: 'http://localhost/list?q=b', cacheKey: 'b:0', load: () => rejectedPromise })
+			state.commitBackgroundError(error)
+
+			const instruction = resolveCtx(state, { url: 'http://localhost/list?q=b', cacheKey: 'b:0' })
+			expect(instruction).toEqual({ action: 'suspend', promise: rejectedPromise })
 		})
 	})
 

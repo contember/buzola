@@ -250,6 +250,7 @@ function createPageComponent<TParams>(
 
 		let data: unknown
 		let isLoading = false
+		let reloadError: unknown
 		let shouldRedirect = false
 
 		if (loaderFn && loaderState) {
@@ -269,7 +270,7 @@ function createPageComponent<TParams>(
 						}
 						loaderState.commitBackgroundResult(outcome.result)
 					} else {
-						loaderState.commitBackgroundError()
+						loaderState.commitBackgroundError(outcome.error)
 					}
 					forceUpdate()
 				},
@@ -278,6 +279,7 @@ function createPageComponent<TParams>(
 			if (instruction.action === 'render') {
 				data = instruction.data
 				isLoading = instruction.isLoading
+				reloadError = instruction.reloadError
 			} else {
 				const result = use(instruction.promise)
 				if (result instanceof BuzolaRedirect) {
@@ -297,7 +299,7 @@ function createPageComponent<TParams>(
 
 		if (shouldRedirect) return null
 
-		return <RenderComponent params={params} data={data} invalidate={invalidate} isLoading={isLoading} />
+		return <RenderComponent params={params} data={data} invalidate={invalidate} isLoading={isLoading} reloadError={reloadError} />
 	}
 
 	function BuzolaPageWithCatch(): ReactElement | null {
@@ -353,7 +355,7 @@ interface WithRoute<TParams, TRenderProps> {
 }
 
 interface WithLoaderChain<TParams, TData>
-	extends WithRoute<TParams, PageProps<TParams> & { data: TData; invalidate: () => void; isLoading: boolean }>
+	extends WithRoute<TParams, PageProps<TParams> & { data: TData; invalidate: () => void; isLoading: boolean; reloadError: unknown }>
 {
 	loader<TNew extends Record<string, unknown>>(
 		fn: (ctx: { params: TParams; redirect: RedirectFn }) => Promise<TNew | BuzolaRedirect>,

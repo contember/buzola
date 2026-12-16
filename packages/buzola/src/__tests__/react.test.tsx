@@ -575,6 +575,73 @@ describe('Page loaders', () => {
 		expect(container.textContent).toBe('loads:2')
 	})
 
+	it('keeps the shown data and exposes the error when a reload of the same URL fails', async () => {
+		let loads = 0
+		let invalidatePage: (() => void) | undefined
+		let resolveThird: ((value: { n: number }) => void) | undefined
+		const page = createPage()
+			.loader(async () => {
+				loads++
+				if (loads === 2) throw new Error('reload failed')
+				if (loads === 3) {
+					return new Promise<{ n: number }>(resolve => {
+						resolveThird = resolve
+					})
+				}
+				return { n: loads }
+			})
+			.catch(() => <div>error page</div>)
+			.render(({ data, invalidate, isLoading, reloadError }) => {
+				invalidatePage = invalidate
+				const suffix = reloadError instanceof Error ? ` error:${reloadError.message}` : ''
+				return <div>{`loads:${data.n}${isLoading ? ' loading' : ''}${suffix}`}</div>
+			})
+
+		const { container } = await renderPage(page, 'http://localhost/dashboard')
+		await flushNav()
+		expect(container.textContent).toBe('loads:1')
+
+		await act(async () => {
+			invalidatePage?.()
+		})
+		await flushNav()
+		expect(container.textContent).toBe('loads:1 error:reload failed')
+
+		await act(async () => {
+			invalidatePage?.()
+		})
+		// While the next reload runs, the error of the previous one is gone
+		expect(container.textContent).toBe('loads:1 loading')
+
+		await act(async () => {
+			resolveThird?.({ n: 3 })
+		})
+		await flushNav()
+		expect(container.textContent).toBe('loads:3')
+	})
+
+	it('shows the error page when the load for a changed query fails', async () => {
+		const page = createPage()
+			.loader(async ({ params }) => {
+				if (params.q === 'broken') throw new Error('load failed')
+				return { q: params.q ?? '' }
+			})
+			.catch(() => <div>error page</div>)
+			.render(({ data }) => <div>{`q:${data.q}`}</div>)
+
+		const { router, container } = await renderPage(page, 'http://localhost/search?q=ok')
+		await flushNav()
+		expect(container.textContent).toBe('q:ok')
+
+		await act(async () => {
+			router.navigate('/search?q=broken')
+		})
+		await flushNav()
+
+		// The held data belongs to another query, so it must not stay on screen
+		expect(container.textContent).toBe('error page')
+	})
+
 	it('ignores a loader redirect that targets the page it is already on', async () => {
 		const warn = spyOn(console, 'warn').mockImplementation(() => {})
 		try {
