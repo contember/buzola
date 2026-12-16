@@ -578,17 +578,23 @@ describe('Page loaders', () => {
 	it('keeps the shown data and exposes the error when a reload of the same URL fails', async () => {
 		let loads = 0
 		let invalidatePage: (() => void) | undefined
+		let resolveThird: ((value: { n: number }) => void) | undefined
 		const page = createPage()
 			.loader(async () => {
 				loads++
 				if (loads === 2) throw new Error('reload failed')
+				if (loads === 3) {
+					return new Promise<{ n: number }>(resolve => {
+						resolveThird = resolve
+					})
+				}
 				return { n: loads }
 			})
 			.catch(() => <div>error page</div>)
-			.render(({ data, invalidate, reloadError }) => {
+			.render(({ data, invalidate, isLoading, reloadError }) => {
 				invalidatePage = invalidate
 				const suffix = reloadError instanceof Error ? ` error:${reloadError.message}` : ''
-				return <div>{`loads:${data.n}${suffix}`}</div>
+				return <div>{`loads:${data.n}${isLoading ? ' loading' : ''}${suffix}`}</div>
 			})
 
 		const { container } = await renderPage(page, 'http://localhost/dashboard')
@@ -603,6 +609,12 @@ describe('Page loaders', () => {
 
 		await act(async () => {
 			invalidatePage?.()
+		})
+		// While the next reload runs, the error of the previous one is gone
+		expect(container.textContent).toBe('loads:1 loading')
+
+		await act(async () => {
+			resolveThird?.({ n: 3 })
 		})
 		await flushNav()
 		expect(container.textContent).toBe('loads:3')

@@ -203,6 +203,26 @@ describe('PageLoaderState', () => {
 			expect(instruction).toEqual({ action: 'render', data: 'stale', isLoading: true, reloadError: undefined })
 		})
 
+		it('after commitBackgroundError of a refetch of stale-cache data, suspends on the rejected promise', () => {
+			const cache = new LoaderCache(10)
+			const state = createState()
+			resolveCtx(state, { url: 'http://localhost/a', cacheKey: 'a:0', loaderCache: cache })
+			state.commitResult('data-a')
+			resolveCtx(state, { url: 'http://localhost/b', cacheKey: 'b:0', loaderCache: cache })
+			state.commitResult('data-b')
+
+			const error = new Error('load failed')
+			const rejectedPromise = Promise.reject(error)
+			rejectedPromise.catch(() => {}) // prevent unhandled rejection
+
+			// Back to A: its data comes from the stale cache, so the page never loaded it for this visit
+			resolveCtx(state, { url: 'http://localhost/a', cacheKey: 'a:1', loaderCache: cache, load: () => rejectedPromise })
+			state.commitBackgroundError(error)
+
+			const instruction = resolveCtx(state, { url: 'http://localhost/a', cacheKey: 'a:1', loaderCache: cache })
+			expect(instruction).toEqual({ action: 'suspend', promise: rejectedPromise })
+		})
+
 		it('after commitBackgroundError of a changed query, suspends on the rejected promise', () => {
 			const state = createState()
 			resolveCtx(state, { url: 'http://localhost/list?q=a', cacheKey: 'a:0' })

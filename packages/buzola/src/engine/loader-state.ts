@@ -45,9 +45,11 @@ export class PageLoaderState {
 	private activeResolvedData: unknown
 	/** URL the currently held data was loaded for: data is cached under this href, not the active one. */
 	private resolvedUrlHref: string | null = null
+	/** URL this mount loaded the held data for; null while the data came from the stale cache or another URL. */
+	private loadedUrlHref: string | null = null
 	private hasResolved = false
 	private pendingBackgroundKey: string | null = null
-	/** Error of the latest failed reload of the held data's own URL; undefined once a reload succeeds or starts. */
+	/** Error of the latest failed reload of data this mount loaded for its URL; undefined once a reload starts or succeeds. */
 	private reloadError: unknown = undefined
 	private readonly id: number
 
@@ -110,24 +112,28 @@ export class PageLoaderState {
 	commitResult(data: unknown): void {
 		this.activeResolvedData = data
 		this.resolvedUrlHref = this.activeUrlHref
+		this.loadedUrlHref = this.activeUrlHref
 		this.hasResolved = true
+		this.reloadError = undefined
 	}
 
 	/** Commit background SWR success: update data and clear pending flag */
 	commitBackgroundResult(data: unknown): void {
 		this.activeResolvedData = data
 		this.resolvedUrlHref = this.activeUrlHref
+		this.loadedUrlHref = this.activeUrlHref
 		this.pendingBackgroundKey = null
+		this.reloadError = undefined
 	}
 
 	/**
-	 * Mark background load as failed. A reload of the URL the held data was loaded for keeps that data
-	 * and exposes the error; a load for another URL (changed query) suspends on the rejected promise,
-	 * so the error boundary shows instead of data that does not match the URL.
+	 * Mark background load as failed. A reload of data this mount loaded for the current URL keeps that
+	 * data and exposes the error; any other load (changed query, refetch of stale-cache data) suspends on
+	 * the rejected promise, so the error boundary shows instead of data the page did not load for this URL.
 	 */
 	commitBackgroundError(error: unknown): void {
 		this.pendingBackgroundKey = null
-		if (this.resolvedUrlHref !== null && this.resolvedUrlHref === this.activeUrlHref) {
+		if (this.loadedUrlHref !== null && this.loadedUrlHref === this.activeUrlHref) {
 			this.reloadError = error
 		} else {
 			this.hasResolved = false
@@ -144,6 +150,7 @@ export class PageLoaderState {
 		this.activePromise = null
 		this.activeResolvedData = undefined
 		this.resolvedUrlHref = null
+		this.loadedUrlHref = null
 		this.hasResolved = false
 		this.pendingBackgroundKey = null
 		this.reloadError = undefined
