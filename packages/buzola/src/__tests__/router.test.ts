@@ -17,6 +17,7 @@ function createRouter(
 		shouldIntercept?: ShouldInterceptFn
 		viewTransitions?: boolean
 		scrollContainer?: ScrollContainer
+		pageRegistry?: Record<string, string>
 	},
 ) {
 	const routes = buildRouteTree(configs)
@@ -308,6 +309,66 @@ describe('Router.preload', () => {
 
 		// Should not throw
 		router.preload('about')
+	})
+
+	describe('failures', () => {
+		const unhandled = mock((_error: unknown) => {})
+
+		beforeEach(() => {
+			unhandled.mockClear()
+			process.on('unhandledRejection', unhandled)
+		})
+		afterEach(() => {
+			process.off('unhandledRejection', unhandled)
+		})
+
+		function createFailingRouter(preload: () => Promise<void>) {
+			const nextPreload = mock(() => {})
+			const { router } = createRouter(
+				[
+					{ path: '/', component: dummyComponent, isIndex: true },
+					{
+						path: '/users',
+						component: dummyComponent,
+						preload,
+						isLayout: true,
+						children: [{ path: '/list', component: dummyComponent, preload: nextPreload }],
+					},
+				],
+				undefined,
+				{ pageRegistry: { 'users/list': '/users/list' } },
+			)
+			return { router, nextPreload }
+		}
+
+		const failures: [string, () => Promise<void>][] = [
+			['rejects', () => Promise.reject(new Error('network dropped'))],
+			['throws', () => {
+				throw new Error('broken preload')
+			}],
+		]
+
+		it.each(failures)('a preload that %s is caught and the other nodes still preload', async (_, preload) => {
+			const { router, nextPreload } = createFailingRouter(preload)
+
+			router.preload('users/list')
+			await new Promise(resolve => setTimeout(resolve, 0))
+
+			expect(unhandled).not.toHaveBeenCalled()
+			expect(nextPreload).toHaveBeenCalledTimes(1)
+		})
+
+		it.each(failures)('a preload that %s does not break the navigation that calls it', async (_, preload) => {
+			const { router, nextPreload } = createFailingRouter(preload)
+
+			router.navigate('/users/list')
+			await new Promise(resolve => setTimeout(resolve, 0))
+
+			expect(unhandled).not.toHaveBeenCalled()
+			expect(nextPreload).toHaveBeenCalledTimes(1)
+			expect(router.getState().location.pathname).toBe('/users/list')
+			expect(router.getState().isPending).toBe(false)
+		})
 	})
 })
 

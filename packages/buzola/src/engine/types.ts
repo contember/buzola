@@ -63,8 +63,8 @@ export interface RouteConfig {
 	component?: RouteComponent
 	/** Schema for validating search params (Standard Schema compatible). */
 	searchSchema?: StandardSchema
-	/** Preload function: triggers lazy component import ahead of navigation. */
-	preload?: () => void
+	/** Starts loading the lazy component. Called by a prefetching link and on every navigation to the route, so a repeated call must be cheap. */
+	preload?: () => Promise<unknown> | void
 	/** Child routes. */
 	children?: RouteConfig[]
 	/** Whether this is a layout route (has outlet but no own path segment). */
@@ -101,8 +101,8 @@ export interface RouteNode {
 	component?: RouteComponent
 	/** Search params schema. */
 	searchSchema?: StandardSchema
-	/** Preload function: triggers lazy component import ahead of navigation. */
-	preload?: () => void
+	/** Starts loading the lazy component. Called by a prefetching link and on every navigation to the route, so a repeated call must be cheap. */
+	preload?: () => Promise<unknown> | void
 	/** Whether this is a layout node (renders children via Outlet). */
 	isLayout: boolean
 	/** Whether this is an index route. */

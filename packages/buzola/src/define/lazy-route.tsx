@@ -21,6 +21,7 @@ export interface LazyRoute {
  *
  * A preload that failed is not kept: the next render calls `load` again. A request a render waited on
  * keeps `React.lazy`'s behaviour: its failure reaches the error boundary, and only a later `preload` asks again.
+ * The router calls `preload` on every navigation to the route, so the next navigation retries it.
  *
  * Whether calling `load` again downloads the module is up to the browser. Firefox fetches it again. Chrome remembers
  * the failed `import()` of a URL and rejects the next one without a request, so there only a page reload recovers.
