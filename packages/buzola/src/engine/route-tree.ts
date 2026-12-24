@@ -7,7 +7,7 @@ export interface CreateRouteNodeOptions {
 	fullPath: string
 	component?: RouteComponent
 	searchSchema?: StandardSchema
-	preload?: () => void
+	preload?: () => Promise<unknown> | void
 	isLayout?: boolean
 	isIndex?: boolean
 }

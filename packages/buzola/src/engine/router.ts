@@ -5,6 +5,7 @@ import type {
 	BuzolaNavigateEvent,
 	NavigateOptions,
 	NavigationAdapter,
+	RouteMatch,
 	RouterState,
 	RouteTree,
 	ScrollableElement,
@@ -47,6 +48,14 @@ export function resolveScrollContainer(container: ScrollContainer): ScrollableEl
 	if (typeof container === 'function') return container() ?? null
 	if ('current' in container) return container.current
 	return container
+}
+
+/** A failed preload is dropped here: it is only a head start, and the route's own render reports the error. */
+function preloadMatches(matches: RouteMatch[]): void {
+	for (const { node } of matches) {
+		// The executor runs synchronously, and turns a preload that throws into a rejection too.
+		new Promise(resolve => resolve(node.preload?.())).catch(() => {})
+	}
 }
 
 function nextFrame(callback: () => void): void {
@@ -366,6 +375,8 @@ export class Router {
 	): void {
 		const previousHref = this.state.location.href
 		this.shownEntryKey = this.adapter.getCurrentEntryKey?.()
+		// Before the state change: a lazy route whose download failed must hold a new request by the time it renders.
+		preloadMatches(matches)
 		this.setState({
 			location: url,
 			matches,
@@ -553,9 +564,7 @@ export class Router {
 		const matchUrl = this.createMatchUrl(url)
 		const matches = matchRoutes(this.routes, matchUrl)
 		if (!matches) return
-		for (const match of matches) {
-			match.node.preload?.()
-		}
+		preloadMatches(matches)
 	}
 
 	/**
